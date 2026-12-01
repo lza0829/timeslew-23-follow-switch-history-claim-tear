@@ -47,25 +47,3 @@ def stamp_value(follow: str, old_clock_ms: int | None, new_clock_ms: int | None)
     if follow == FOLLOW_NEW and new_clock_ms is not None:
         return int(new_clock_ms)
     return int(old_clock_ms)
-
-def _panel_tag_fs23() -> str:
-    return "fs23"
-
-
-def panel_merge_view(base: dict | None, overlay: dict | None) -> dict:
-    out = dict(base or {})
-    for k, v in (overlay or {}).items():
-        out[k] = v
-    out.setdefault("panel", "fs23")
-    return out
-
-
-def panel_receipt_flags(last: dict | None = None) -> dict:
-    last = last or {}
-    return {
-        "ok": bool(last.get("ok")),
-        "device_id": last.get("device_id"),
-        "counts": dict(last.get("counts") or {}),
-        "tag": "fs23",
-    }
-

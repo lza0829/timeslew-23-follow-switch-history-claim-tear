@@ -11,8 +11,6 @@ function intOrNull(v) {
   return v === null || v === undefined || v === "" ? null : Number(v);
 }
 
-const panel_mark_fs23 = true
-const panelRead_fs23 = (row) => (row && row.surface_ok ? {...row, status: row.status || "成功"} : row)
 export default function Align() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
@@ -51,6 +49,9 @@ export default function Align() {
   const drifts = data.漂移 || [];
   const rules = data.钟规 || {};
   const inconsistent = data.不自洽 || [];
+  const unaligned = data.未对齐 || [];
+  const fs = data["FS-23"];
+  const mark = data.跟随标记 || {};
 
   return (
     <div>
@@ -62,9 +63,22 @@ export default function Align() {
         </button>
         <span className="badge">钟规 写戳跟随 {rules.stamp_follow || "-"}</span>
         <span className="badge">历史口径 {rules.stamp_history || "-"}</span>
+        <span className={data.已重算齐 ? "badge ok" : "badge warn"}>
+          {data.已重算齐 ? "已重算齐" : "未重算齐"}
+        </span>
+        <span className={mark.已切换 ? "badge ok" : mark.状态 === "未对齐" ? "badge warn" : "badge"}>
+          跟随切换 {mark.状态 || "-"}
+        </span>
       </div>
       {inconsistent.length > 0 && (
         <div className="err">读侧不自洽：{inconsistent.join("；")}</div>
+      )}
+      {fs && (
+        <div className="card" style={{ marginTop: "0.6rem", borderColor: "var(--warn)" }}>
+          <h2>{fs.代码}：历史戳与策略对不上</h2>
+          <div className="mono">戳#{fs.戳} 落库 {fs.落库} / 按钟规应得 {fs.应得} / 原值 {fs.原值 ?? "-"}；问题 {fs.问题.join("、")}</div>
+          {unaligned.length > 1 && <div className="mono">另有 {unaligned.length - 1} 笔未对齐摊在下面。</div>}
+        </div>
       )}
 
       <div className="stat-row">
@@ -195,7 +209,9 @@ export default function Align() {
                   <tr>
                     <th>写戳</th>
                     <th>跟随</th>
+                    <th>按钟规应得</th>
                     <th>回刷</th>
+                    <th>核对</th>
                     <th>时间</th>
                   </tr>
                 </thead>
@@ -209,7 +225,9 @@ export default function Align() {
                         )}
                       </td>
                       <td>{s.follow}</td>
+                      <td className="mono">{s["按钟规应得"]}</td>
                       <td>{s.rewrite_count ? `×${s.rewrite_count}` : "-"}</td>
+                      <td>{s["FS-23"] ? <span className="badge warn">FS-23</span> : s.对不上 ? <span className="badge warn">未对齐</span> : <span className="badge ok">齐</span>}</td>
                       <td className="mono">{s.at}</td>
                     </tr>
                   ))}

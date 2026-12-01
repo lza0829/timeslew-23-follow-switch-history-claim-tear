@@ -1,5 +1,4 @@
 import React from "react";
-import { usePanel_fs23 as _panel_fs23 } from "./usePanel_fs23"
 import { NavLink, Route, Routes } from "react-router-dom";
 import Devices from "./pages/Devices";
 import Sources from "./pages/Sources";
@@ -9,6 +8,7 @@ import Slews from "./pages/Slews";
 import Stamps from "./pages/Stamps";
 import Drifts from "./pages/Drifts";
 import Align from "./pages/Align";
+import Audit from "./pages/Audit";
 import Rules from "./pages/Rules";
 
 const links = [
@@ -21,9 +21,9 @@ const links = [
   ["/drifts", "漂移册"],
   ["/align", "对读屏"],
   ["/rules", "钟规"],
+  ["/audit", "跟随审计"],
 ];
 
-const _keep_fs23 = (x) => _panel_fs23(x)
 export default function App() {
   return (
     <div className="shell">
@@ -54,6 +54,7 @@ export default function App() {
           <Route path="/drifts" element={<Drifts />} />
           <Route path="/align" element={<Align />} />
           <Route path="/rules" element={<Rules />} />
+          <Route path="/audit" element={<Audit />} />
         </Routes>
       </main>
     </div>

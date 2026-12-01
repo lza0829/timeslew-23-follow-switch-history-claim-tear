@@ -54,8 +54,12 @@ with TestClient(app) as c:
     line("4. 对读旧行是否跳新值")
     align = c.get("/api/对读").json()
     for s in sorted(align["写戳"], key=lambda x: x["id"]):
-        print("对读戳", s["id"], s["stamp_ms"], s["follow"], "原值", s["original_stamp_ms"])
-    print("不自洽:", align["不自洽"])
+        print("对读戳", s["id"], s["stamp_ms"], s["follow"], "原值", s["original_stamp_ms"],
+              "按钟规应得", s["按钟规应得"], "对不上" if s["对不上"] else "齐")
+    print("不自洽:", align["不自洽"], "| 已重算齐:", align["已重算齐"], "| 标记:", align["跟随标记"]["状态"])
+    audit = c.get("/api/跟随审计").json()
+    print("审计切换行:", [(x["切换"], x["旧跟随"], x["新跟随"], x["历史样例"][0]["stamp_ms"]) for x in audit["切换记录"]])
+    print("审计 FS-23:", audit["FS-23"])
 
     line("5. 半截失败：改跟随中途抛错，钟规与戳都应回到改规前")
     snap = {s["id"]: s["stamp_ms"] for s in stamps(c)}
@@ -75,6 +79,18 @@ with TestClient(app) as c:
     rules_mod.apply_follow_change = real
     after = {s["id"]: s["stamp_ms"] for s in stamps(c)}
     print("脏戳回滚:", after[e["id"]] == snap[e["id"]], "| 钟规:", c.get("/api/钟规").json()["stamp_follow"])
+
+    line("5.5 偷改历史：完成标记应撤下并点名 FS-23")
+    import sqlite3
+    from app.config import DB_PATH
+
+    con = sqlite3.connect(str(DB_PATH))
+    con.execute("UPDATE write_stamps SET stamp_ms=424242 WHERE id=?", (e["id"],))
+    con.commit()
+    con.close()
+    mark = c.get("/api/钟规").json()["跟随标记"]
+    print("标记:", mark["状态"], "| 原因:", mark["原因"])
+    print("FS-23:", c.get("/api/跟随审计").json()["FS-23"])
 
     line("6. 空闲无在途改跟随：已收口单历史不动")
     c.post(f"/api/校时单/{tid}/收口")

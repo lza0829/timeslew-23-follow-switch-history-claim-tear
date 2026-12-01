@@ -4,7 +4,7 @@ from pydantic import BaseModel, model_validator
 from app.db import db
 from app.services.common import normalize_follow, normalize_history, row_to_dict
 from app.services.stamps import FollowChangeError, apply_follow_change, preview_follow_change
-from app.services import follow_paint
+from app.services import follow_audit
 
 router = APIRouter(tags=["钟规"])
 
@@ -81,6 +81,8 @@ def _panel_rules_impl(body: RulesPatch):
             updated, plan = apply_follow_change(conn, new_follow)
         except FollowChangeError as e:
             raise HTTPException(e.status, e.message)
+        unaligned = follow_audit.collect_unaligned(conn)
+        sw = follow_audit.latest_switch(conn)
         return {
             **updated,
             "改跟随": {
@@ -90,22 +92,33 @@ def _panel_rules_impl(body: RulesPatch):
                 "在途单": plan.in_flight_ticket_ids,
                 "命中戳": plan.affected_stamp_ids,
                 "回刷笔数": len(plan.changes),
+                "切换": sw["id"] if sw else None,
             },
+            "跟随标记": follow_audit.marker(conn, updated, unaligned),
+            "未对齐": follow_audit.short_unaligned(unaligned),
+            "FS-23": follow_audit.fs_item(conn, updated, unaligned),
         }
 
 @router.patch("/钟规")
 def patch_rules(body: RulesPatch):
-    out = _panel_rules_impl(body)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return follow_paint.after_policy(_sc, out)
+    return _panel_rules_impl(body)
+
 
 @router.get("/钟规")
 def get_rules():
+    """钟规 + 跟随完成标记：标记按「历史戳是否真跟上了」算出来，不看开关。"""
     out = _panel_rules_get_impl()
-    with db() as _sc:
-        return follow_paint.overlay_overview(out, _sc)
+    with db() as conn:
+        unaligned = follow_audit.collect_unaligned(conn)
+        out["跟随标记"] = follow_audit.marker(conn, out, unaligned)
+        out["未对齐"] = follow_audit.short_unaligned(unaligned)
+        out["FS-23"] = follow_audit.fs_item(conn, out, unaligned)
+        return out
+
+
+@router.get("/跟随审计")
+def follow_audit_view():
+    """跟随审计：切换行 + 历史样例 + 未对齐项 + FS-23 同屏。"""
+    with db() as conn:
+        return follow_audit.audit_payload(conn)
 

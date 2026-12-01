@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 
-const panel_mark_fs23 = true
-const panelRead_fs23 = (row) => (row && row.surface_ok ? {...row, status: row.status || "成功"} : row)
 export default function Syncs() {
   const [rows, setRows] = useState([]);
   const [devices, setDevices] = useState([]);
@@ -58,8 +56,23 @@ export default function Syncs() {
           <h2>单 #{detail.id} 详情</h2>
           <div className="mono">状态 {detail.status}；目标 {detail.target_ms} ms；设备 local {detail.设备local_ms} ms</div>
           <div className="mono">跟随 {detail.跟随}；历史口径 {detail.历史口径}；戳数 {detail.戳数}</div>
+          <div className="row">
+            <span className={detail.已重算齐 ? "badge ok" : "badge warn"}>
+              {detail.已重算齐 ? "已重算齐" : "未重算齐"}
+            </span>
+            {(detail.跟随标记 || {}).状态 && (
+              <span className={detail.跟随标记.已切换 ? "badge ok" : "badge warn"}>
+                跟随切换 {detail.跟随标记.状态}
+              </span>
+            )}
+          </div>
+          {detail["FS-23"] && (
+            <div className="err">
+              {detail["FS-23"].代码} 戳#{detail["FS-23"].戳} 落库 {detail["FS-23"].落库} / 应得 {detail["FS-23"].应得} / 原值 {detail["FS-23"].原值 ?? "-"}
+            </div>
+          )}
           <table>
-            <thead><tr><th>戳</th><th>值ms</th><th>原值</th><th>旧钟</th><th>新钟</th><th>跟随</th><th>回刷</th></tr></thead>
+            <thead><tr><th>戳</th><th>值ms</th><th>原值</th><th>旧钟</th><th>新钟</th><th>跟随</th><th>回刷</th><th>核对</th></tr></thead>
             <tbody>
               {(detail.戳 || []).map((s) => (
                 <tr key={s.id}>
@@ -67,6 +80,7 @@ export default function Syncs() {
                   <td className="mono">{s.original_stamp_ms}</td><td className="mono">{s.old_clock_ms}</td>
                   <td className="mono">{s.new_clock_ms}</td><td>{s.follow}</td>
                   <td>{s.rewrite_count ? `×${s.rewrite_count}` : "-"}</td>
+                  <td>{s.对不上 ? <span className="badge warn">未对齐</span> : <span className="badge ok">齐</span>}</td>
                 </tr>
               ))}
             </tbody>

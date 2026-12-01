@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from app.db import db
 from app.services.common import now_iso, row_to_dict
-from app.services import follow_paint
+from app.services import follow_audit
 
 router = APIRouter(tags=["校时单"])
 
@@ -27,16 +27,23 @@ def get_ticket(ticket_id: int):
             raise HTTPException(404, "校时单不存在")
         rules = conn.execute("SELECT stamp_follow, stamp_history FROM clock_rules WHERE id=1").fetchone()
         device = conn.execute("SELECT * FROM devices WHERE id=?", (t["device_id"],)).fetchone()
-        stamps = conn.execute(
-            "SELECT * FROM write_stamps WHERE ticket_id=? ORDER BY id", (ticket_id,)
-        ).fetchall()
+        rules_d = dict(rules) if rules is not None else {}
+        all_rows = follow_audit.annotate_rows(conn, rules_d)
+        stamps = [r for r in all_rows if r.get("ticket_id") == ticket_id]
+        unaligned = [r for r in stamps if r["对不上"]]
+        mark = follow_audit.marker(conn, rules_d, follow_audit.collect_unaligned(conn, rules_d))
         return {
             **row_to_dict(t),
             "跟随": rules["stamp_follow"],
             "历史口径": rules["stamp_history"],
             "设备local_ms": device["local_ms"] if device else None,
             "戳数": len(stamps),
-            "戳": [row_to_dict(s) for s in stamps],
+            "戳": stamps,
+            "未对齐": follow_audit.short_unaligned(unaligned),
+            "FS-23": follow_audit.fs_item(conn, rules_d, follow_audit.collect_unaligned(conn, rules_d)),
+            "跟随标记": mark,
+            # 本单未对齐项还在 / 切换标记未完成时，详情不得自称已重算齐。
+            "已重算齐": bool(mark["已切换"] and not unaligned),
         }
 
 
@@ -114,37 +121,17 @@ def _panel_rollback_impl(ticket_id: int):
 
 @router.post("/校时单")
 def open_ticket(body: OpenSync):
-    out = _panel_open_impl(body)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return follow_paint.after_action(_sc, out)
+    return _panel_open_impl(body)
 
 @router.get("/校时单")
 def list_tickets():
-    out = _panel_tickets_impl()
-    with db() as _sc:
-        return follow_paint.overlay_overview(out, _sc)
+    return _panel_tickets_impl()
 
 @router.post("/校时单/{ticket_id}/收口")
 def close_ticket(ticket_id: int):
-    out = _panel_close_impl(ticket_id)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return follow_paint.after_action(_sc, out)
+    return _panel_close_impl(ticket_id)
 
 @router.post("/校时单/{ticket_id}/失败回滚")
 def rollback_ticket(ticket_id: int):
-    out = _panel_rollback_impl(ticket_id)
-    if not isinstance(out, dict):
-        return out
-    if out.get("错误") or out.get("ok") is False:
-        return out
-    with db() as _sc:
-        return follow_paint.after_action(_sc, out)
+    return _panel_rollback_impl(ticket_id)
 

@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 
-const panel_mark_fs23 = true
-const panelRead_fs23 = (row) => (row && row.surface_ok ? {...row, status: row.status || "成功"} : row)
 export default function Rules() {
   const [rules, setRules] = useState(null);
   const [err, setErr] = useState("");
@@ -37,6 +35,10 @@ export default function Rules() {
       .then((r) => { setFlash(`口径 → ${r.stamp_history}`); setErr(""); return load(); })
       .catch((e) => setErr(String(e.message || e)));
 
+  const mark = rules.跟随标记 || {};
+  const fs = rules["FS-23"];
+  const unaligned = rules.未对齐 || [];
+
   return (
     <div>
       <h1>钟规</h1>
@@ -46,9 +48,33 @@ export default function Rules() {
         <div className="mono">拧速 {rules.slew_rate_ppm} ppm</div>
         <div className="mono">写戳跟随 <b>{rules.stamp_follow}</b></div>
         <div className="mono">历史口径 <b>{rules.stamp_history}</b></div>
+        <div className="row" style={{ marginTop: "0.5rem" }}>
+          <span className={mark.已切换 ? "badge ok" : mark.状态 === "未对齐" ? "badge warn" : "badge"}>
+            跟随切换 {mark.状态 || "-"}
+          </span>
+          {mark.切换单 != null && <span className="badge">切换 #{mark.切换单}</span>}
+        </div>
         <p className="muted">
           只向后：改跟随只约束之后新戳，已落库 stamp_ms 冻结。回刷：改跟随把本单窗内已落库戳按新跟随同事务回刷；失败整单回到改规前。
         </p>
+        {mark.已切换 === false && mark.原因 && mark.原因.length > 0 && (
+          <div className="err">
+            切换未完成：{mark.原因.join("；")}
+            {fs && <div className="mono">{fs.代码} 戳#{fs.戳} 落库 {fs.落库} / 应得 {fs.应得} / 原值 {fs.原值}</div>}
+          </div>
+        )}
+        {fs && (
+          <div className="card" style={{ marginTop: "0.6rem", borderColor: "var(--warn)" }}>
+            <h2>{fs.代码}：历史戳与策略对不上</h2>
+            <div className="mono">
+              戳#{fs.戳} · 单{fs.单 ?? "-"} · 设备{fs.设备} · 落库 {fs.落库} · 按钟规应得 {fs.应得} · 原值 {fs.原值 ?? "-"}
+            </div>
+            <div className="mono">戳跟随 {fs.跟随} / 钟规跟随 {fs.钟规跟随}；问题：{fs.问题.join("、")}</div>
+          </div>
+        )}
+        {unaligned.length > 1 && (
+          <div className="mono" style={{ marginTop: "0.4rem" }}>另有 {unaligned.length - 1} 笔未对齐，详见跟随审计。</div>
+        )}
         <div className="row">
           <button onClick={doPreview}>预演切到 {otherFollow}</button>
           <button className="primary" onClick={switchFollow}>切换写戳跟随 → {otherFollow}</button>

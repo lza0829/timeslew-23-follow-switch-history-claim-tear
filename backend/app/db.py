@@ -140,6 +140,16 @@ def init_schema(conn: sqlite3.Connection) -> None:
           stamp_follow TEXT NOT NULL DEFAULT '跟新钟',
           stamp_history TEXT NOT NULL DEFAULT '只向后'
         );
+        CREATE TABLE IF NOT EXISTS follow_switches (
+          id INTEGER PRIMARY KEY,
+          old_follow TEXT NOT NULL,
+          new_follow TEXT NOT NULL,
+          policy TEXT NOT NULL,
+          started_at TEXT NOT NULL,
+          snapshot TEXT NOT NULL DEFAULT '[]',
+          rewritten_ids TEXT NOT NULL DEFAULT '[]',
+          in_flight_ticket_ids TEXT NOT NULL DEFAULT '[]'
+        );
         """
     )
     # 兼容已存在的旧库：CREATE TABLE IF NOT EXISTS 不会补列。

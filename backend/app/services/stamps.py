@@ -36,6 +36,7 @@ class FollowChangePlan:
     old_follow: str
     new_follow: str
     policy: str
+    at: str = ""
     in_flight_ticket_ids: list[int] = field(default_factory=list)
     affected_stamp_ids: list[int] = field(default_factory=list)
     changes: list[dict] = field(default_factory=list)
@@ -87,6 +88,7 @@ def preview_follow_change(conn, new_follow: str) -> FollowChangePlan:
         old_follow=old_follow,
         new_follow=new_follow,
         policy=policy,
+        at=now_iso(),
         in_flight_ticket_ids=open_ticket_ids(conn),
     )
     if policy != POLICY_BACKFILL or new_follow == old_follow:
@@ -113,11 +115,15 @@ def preview_follow_change(conn, new_follow: str) -> FollowChangePlan:
 
 def apply_follow_change(conn, new_follow: str) -> tuple[dict, FollowChangePlan]:
     """在调用方的 db() 事务内执行；任何异常由外层整事务回滚，回到改规前。"""
+    from app.services import follow_audit
+
     plan = preview_follow_change(conn, new_follow)
     rules = conn.execute("SELECT * FROM clock_rules WHERE id=1").fetchone()
     if normalize_history(rules["stamp_history"]) not in (POLICY_FORWARD, POLICY_BACKFILL):
         raise FollowChangeError(400, "stamp_history 只能是 只向后 或 回刷")
 
+    rewritten_ids: list[int] = []
+    relabeled_ids: list[int] = []
     if plan.policy == POLICY_BACKFILL and plan.new_follow != plan.old_follow:
         ts = now_iso()
         for change in plan.changes:
@@ -130,6 +136,7 @@ def apply_follow_change(conn, new_follow: str) -> tuple[dict, FollowChangePlan]:
                 """,
                 (change["after"], plan.new_follow, ts, change["id"]),
             )
+            rewritten_ids.append(change["id"])
             conn.execute(
                 "INSERT INTO align_bucket(kind, ref_id, projection, at) VALUES (?,?,?,?)",
                 (
@@ -139,6 +146,23 @@ def apply_follow_change(conn, new_follow: str) -> tuple[dict, FollowChangePlan]:
                     ts,
                 ),
             )
+        # 数值没跳但 follow 仍是旧口径的行（旧钟/新钟恰好相等时会这样）也要换标签，
+        # 否则读侧会把它们判成「口径滞后」，切换标记永远挂不上。
+        for row in stamps_in_open_windows(conn):
+            if row["id"] in rewritten_ids:
+                continue
+            if normalize_follow(row["follow"]) == plan.new_follow:
+                continue
+            conn.execute(
+                """
+                UPDATE write_stamps
+                SET follow=?, rewritten_at=?,
+                    rewrite_count=COALESCE(rewrite_count,0)+1
+                WHERE id=?
+                """,
+                (plan.new_follow, ts, row["id"]),
+            )
+            relabeled_ids.append(row["id"])
 
     conn.execute(
         "UPDATE clock_rules SET stamp_follow=? WHERE id=1",
@@ -153,6 +177,11 @@ def apply_follow_change(conn, new_follow: str) -> tuple[dict, FollowChangePlan]:
                 f"{plan.old_follow}->{plan.new_follow}/{plan.policy}/回刷{len(plan.changes)}笔",
                 now_iso(),
             ),
+        )
+    if plan.new_follow != plan.old_follow:
+        # 切换事件与「切换后应有的历史读数」一起落库，供审计逐笔对照。
+        follow_audit.record_switch(
+            conn, plan, follow_audit.snapshot_open_window(conn), rewritten_ids + relabeled_ids
         )
     updated = dict(conn.execute("SELECT * FROM clock_rules WHERE id=1").fetchone())
     return updated, plan

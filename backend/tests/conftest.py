@@ -21,6 +21,7 @@ def reset_db() -> None:
     with db() as conn:
         for t in (
             "write_stamps",
+            "follow_switches",
             "align_bucket",
             "drift_rows",
             "slew_runs",
@@ -77,6 +78,30 @@ def write_stamp(client, device_id=1):
 
 def stamps(client):
     return {s["id"]: s for s in client.get("/api/写戳").json()}
+
+
+def audit(client):
+    return client.get("/api/跟随审计").json()
+
+
+def marker(client):
+    return client.get("/api/钟规").json()["跟随标记"]
+
+
+def align_view(client):
+    return client.get("/api/对读").json()
+
+
+def ticket_detail(client, tid):
+    return client.get(f"/api/校时单/{tid}").json()
+
+
+def tamper_stamp_ms(stamp_id, value):
+    """绕过接口直接改库，模拟「有人偷改历史」。"""
+    from app.db import db
+
+    with db() as conn:
+        conn.execute("UPDATE write_stamps SET stamp_ms=? WHERE id=?", (value, stamp_id))
 
 
 def ticket_target(client, tid):
